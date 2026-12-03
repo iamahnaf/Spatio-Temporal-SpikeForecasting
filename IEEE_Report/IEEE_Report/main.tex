@@ -19,22 +19,7 @@
        Lags and Meteorological Pattern Mining: A Hybrid Framework for
        Hazardous PM2.5 Early Warning in Bangladesh}
 
-\author{%
-  \IEEEauthorblockN{Md Borhan Uddin}
-  \IEEEauthorblockA{ID: 0112310486\\Dept.\ of CSE\\United International University}
-  \and
-  \IEEEauthorblockN{Md Molla Omar}
-  \IEEEauthorblockA{ID: 0112310485\\Dept.\ of CSE\\United International University}
-  \and
-  \IEEEauthorblockN{Md Ahnaf Tahmid}
-  \IEEEauthorblockA{ID: 0112310203\\Dept.\ of CSE\\United International University}
-  \and
-  \IEEEauthorblockN{Istiak Ahmed}
-  \IEEEauthorblockA{ID: 011211022\\Dept.\ of CSE\\United International University}
-  \and
-  \IEEEauthorblockN{\textit{Course Instructor:} Mr.\ Md.\ Mushfiqul Haque Omi}
-  \IEEEauthorblockA{Lecturer, Dept.\ of CSE\\United International University}
-}
+\author{}
 
 \maketitle
 
@@ -228,7 +213,7 @@ PM2.5, PM10 ($r=0.95$), and CO ($r=0.78$), alongside negative correlation
 with DEWP ($r=-0.59$), TEMP ($r=-0.55$), and WSPM ($r=-0.36$). Top-right:
 city-wise PM2.5 boxplots highlighting elevated tails in Rajshahi and Dhaka.
 Bottom-left: diurnal hourly cycle. Bottom-right: monthly seasonal variation
-peaking in Jan--Feb ($>80$~\textmu g/m\textsuperscript{3}).}
+peaking in January ($>80$~\textmu g/m\textsuperscript{3}).}
 \label{fig:eda}
 \end{figure*}
 
@@ -256,11 +241,13 @@ tuning, and TreeSHAP evaluation.}
 \label{fig:pipeline}
 \end{figure*}
 
-As illustrated in Fig.~\ref{fig:pipeline}, the system executes five sequential
-stages: (1)~exploratory diagnostics, (2)~timestamp auditing, Winsorization, and
-chronological splitting, (3)~multi-domain spatio-temporal feature generation,
-(4)~unsupervised ST-DBSCAN and Apriori pattern extraction, and (5)~chronological
-hyperparameter search, threshold calibration, and holdout testing.
+As illustrated in Fig.~\ref{fig:pipeline}, the system executes six sequential
+stages: (1)~raw multi-site data ingestion, (2)~completeness auditing,
+Winsorization, and chronological splitting, (3)~multi-domain spatio-temporal
+feature engineering, (4)~unsupervised ST-DBSCAN and Apriori pattern mining,
+(5)~multi-model gradient boosting with \texttt{RandomizedSearchCV} and
+threshold calibration, and (6)~holdout test evaluation with TreeSHAP
+explainability.
 
 \subsection{Preprocessing and Chronological Partitioning}
 
@@ -341,15 +328,15 @@ six stations for XGBoost and CatBoost) spanning seven functional groups:
 
 \subsection{Spatio-Temporal Pattern Mining}
 
-\begin{figure*}[!t]
+\begin{figure}[!t]
 \centering
-\includegraphics[width=\textwidth]{figures/fig_mining.png}
-\caption{Unsupervised spatio-temporal pattern mining outputs on the training
-partition. Left: top 30~ST-DBSCAN plume clusters ranked by city-hour size
-(397~total clusters). Right: top 15~cross-city Apriori lag propagation rules
+\includegraphics[width=\columnwidth]{figures/fig_mining.png}
+\caption{Unsupervised spatio-temporal pattern mining outputs on the pre-2026
+partition. Top: top 30~ST-DBSCAN plume clusters ranked by city-hour size
+(397~total clusters). Bottom: top 12~cross-city Apriori lag propagation rules
 ranked by confidence.}
 \label{fig:mining}
-\end{figure*}
+\end{figure}
 
 \textbf{ST-DBSCAN Plume Clustering.} Following~\cite{birant2007}, we extract
 all elevated observations ($\text{PM2.5} > 100$~\textmu g/m\textsuperscript{3})
@@ -371,7 +358,7 @@ rules, led by southwestern-to-central/northwestern co-evolution
 ($\text{Barisal}_{t-1} \Rightarrow \text{Khulna}_t$ at 0.797 confidence and
 11.00$\times$ lift). At inference time, \texttt{apriori\_\allowbreak propagation\_\allowbreak signal}
 encodes the maximum confidence among active lagged rules targeting city $i$,
-firing on 10.96\% of training observations.
+firing on 10.96\% of pre-2026 observations.
 
 \begin{table}[!t]
 \caption{Top Discovered Cross-City Apriori Propagation Rules}
