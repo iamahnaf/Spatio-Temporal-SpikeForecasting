@@ -221,7 +221,7 @@ Holdout test (2026)    & 28,800 rows (241 spikes; 0.837\%) \\
 
 \begin{figure*}[!t]
 \centering
-\includegraphics[width=0.92\textwidth]{figures/fig_eda.png}
+\includegraphics[width=0.88\textwidth]{figures/fig_eda.png}
 \caption{Exploratory data analysis across the six monitoring stations.
 Top-left: Pearson correlation matrix showing strong co-variation among
 PM2.5, PM10 ($r=0.95$), and CO ($r=0.78$), alongside negative correlation
@@ -248,7 +248,7 @@ at 24~h), directly motivating multi-hour autoregressive predictors.
 
 \begin{figure*}[!t]
 \centering
-\includegraphics[width=0.92\textwidth]{figures/fig_pipeline.jpg}
+\includegraphics[width=0.88\textwidth]{figures/fig_pipeline.jpg}
 \caption{End-to-end forecasting architecture spanning raw multi-site ingestion,
 preprocessing and chronological partitioning, spatio-temporal feature
 engineering, ST-DBSCAN and Apriori pattern mining, gradient-boosted model
@@ -356,9 +356,9 @@ all elevated observations ($\text{PM2.5} > 100$~\textmu g/m\textsuperscript{3})
 and cluster contiguous multi-city episodes using spatial threshold
 $\varepsilon_{\text{spatial}} = 200$~km, temporal threshold
 $\varepsilon_{\text{temporal}} = 2$~h, and $\text{min\_samples} = 3$. Across
-10,080~elevated training points, ST-DBSCAN identifies 397~plume clusters and
+10,080~elevated pre-2026 observations, ST-DBSCAN identifies 397~plume clusters and
 127~noise points, assigning active plume membership (\texttt{in\_plume}) to
-5.55\% of all training rows along with cluster size (\texttt{plume\_size}).
+5.55\% of pre-2026 rows along with cluster size (\texttt{plume\_size}).
 
 \textbf{Apriori Cross-City Propagation Rules.} Discretizing each city's
 hourly status into binary elevated indicators ($\text{PM2.5} > 100$~\textmu g/m\textsuperscript{3})
@@ -498,7 +498,7 @@ CatBoost offers the highest $t+3$~h PR-AUC (0.716) and recall (78.8\%).
 
 \begin{figure*}[!t]
 \centering
-\includegraphics[width=0.80\textwidth]{figures/fig_shap.png}
+\includegraphics[width=0.86\textwidth]{figures/fig_shap.png}
 \caption{Top-10 TreeSHAP beeswarm (left) and mean $|\text{SHAP}|$ importance
 (right) for the $t+1$~h XGBoost classifier on a 3,000-row sample of the 2026
 holdout test set.}
