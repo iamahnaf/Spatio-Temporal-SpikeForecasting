@@ -1,0 +1,28 @@
+\section{Experimental Setup}
+
+We evaluate three gradient-boosted decision tree architectures independently at
+each forecast horizon ($t+1$~h, $t+2$~h, $t+3$~h): XGBoost~\cite{chen2016},
+LightGBM~\cite{ke2017}, and CatBoost~\cite{prokhorenkova2018}. LightGBM
+consumes \texttt{station} as a native categorical feature, whereas XGBoost and
+CatBoost receive one-hot encoded station columns. CatBoost employs balanced
+class weights (\texttt{auto\_class\_weights="Balanced"}), while XGBoost and
+LightGBM optimize standard binary log-loss with probability-threshold
+calibration rather than synthetic oversampling, preserving calibrated ranking
+under severe rarity.
+
+For each model and horizon, hyperparameters are selected via
+\texttt{RandomizedSearchCV} ($n_{\text{iter}}=6$ for XGBoost and LightGBM;
+$n_{\text{iter}}=4$ for CatBoost) using 3-fold chronological
+\texttt{TimeSeriesSplit} on the 2022--2024 training subset (126,720~rows),
+maximizing average precision (PR-AUC). Every CV validation fold spans
+approximately 7.2~months across all six stations and contains positive spike
+events (4, 16, and 277~spikes across folds 1--3 at $t+1$~h).
+
+Decision thresholds $\tau \in [0.01, 0.95]$ (189~grid points, step~0.005) are
+calibrated strictly on the full-year 2025 validation set (52,560~rows) by
+maximizing the composite objective $0.7\cdot\text{F1} + 0.3\cdot\text{Recall}$
+subject to $\text{Recall} \ge 0.75$. Both the tuned model and calibrated
+threshold are then frozen and evaluated once on the 2026 chronological holdout
+test set (28,800~rows, 241~spikes). Experiments ran in Python~3.14 with
+\texttt{xgboost}, \texttt{lightgbm}, \texttt{catboost}, \texttt{scikit-learn},
+\texttt{mlxtend}, and \texttt{shap}.

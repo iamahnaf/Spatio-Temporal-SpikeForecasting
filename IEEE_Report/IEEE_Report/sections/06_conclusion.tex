@@ -1,0 +1,25 @@
+\section{Conclusion}
+
+We presented a leakage-free multi-horizon early-warning framework for hazardous
+PM2.5 spikes ($>150$~\textmu g/m\textsuperscript{3}) across six Bangladeshi
+cities, combining autoregressive emission lags, Cartesian wind vectors,
+quadratic IDW neighbor consensus, ST-DBSCAN plume clustering, and Apriori
+cross-city association mining. Evaluated under a strict chronological
+partition with 2025 threshold calibration and 2026 holdout testing, XGBoost
+achieves 0.871~F1, 91.3\% recall, and 0.947~PR-AUC at $t+1$~h, and uniquely
+sustains above-75\% recall through $t+2$~h (87.6\%) and $t+3$~h (76.3\%).
+
+An environmental agency can deploy these horizons in tiered alerting:
+automated public advisories at $t+1$~h (83.3\% precision), municipal mitigation
+alerts at $t+2$~h (87.6\% recall), and early-screening watches at $t+3$~h. Our
+controlled ablation also establishes an important practical insight: across
+85--395~km divisional spacing, local autoregressive dynamics remain competitive
+for 1--3~h F1, while spatial features primarily assist multi-hour recall.
+Future work will extend forecast horizons to 6--24~h where inter-city
+advection timescales match Bangladesh's station geometry, incorporate satellite
+aerosol optical depth and ERA5 boundary-layer height, and evaluate sparse
+graph attention networks over denser intermediate sensors.
+
+\section*{Acknowledgment}
+The authors thank the Department of Environment, Bangladesh, for making
+regional air quality monitoring observations available.

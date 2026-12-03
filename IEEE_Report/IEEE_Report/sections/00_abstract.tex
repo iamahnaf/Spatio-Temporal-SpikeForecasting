@@ -1,0 +1,25 @@
+\begin{abstract}
+Urban air quality in Bangladesh degrades sharply during winter months, with
+hourly PM2.5 concentrations in Dhaka and Rajshahi repeatedly exceeding
+150~\textmu g/m\textsuperscript{3}. Conventional continuous regression models
+underfit these rare extreme episodes, while single-station formulations ignore
+regional atmospheric connectivity. We frame hazardous PM2.5 early warning as
+a multi-horizon binary classification task at lead times of $t+1$~h, $t+2$~h,
+and $t+3$~h, combining 47~spatio-temporal predictors across local emission lags,
+Cartesian wind advection vectors, inverse-distance-weighted (IDW) neighbor
+consensus, ST-DBSCAN plume clustering, and Apriori cross-city association rules.
+Evaluated under a strict chronological three-way partition (2022--2024
+training, 2025 threshold calibration, and an untouched 2026 holdout test set
+of 28,800~hourly records across six divisional cities with 0.837\% spike
+prevalence), calibrated XGBoost attains an F1-score of 0.871, recall of
+91.3\%, and PR-AUC of 0.947 at $t+1$~h, maintaining 87.6\% and 76.3\% recall
+at $t+2$~h and $t+3$~h. TreeSHAP attribution and a controlled spatial ablation
+further show that while neighbor consensus and ST-DBSCAN plume indicators rank
+among the top predictors and stabilize multi-hour recall, local autoregressive
+dynamics dominate 1--3~h accuracy across 84.9--394.5~km inter-city spacing.
+\end{abstract}
+
+\begin{IEEEkeywords}
+PM2.5 forecasting, spatio-temporal data mining, extreme event detection,
+ST-DBSCAN, Apriori, XGBoost, SHAP, imbalanced classification, Bangladesh
+\end{IEEEkeywords}

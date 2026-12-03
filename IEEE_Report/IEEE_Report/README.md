@@ -4,7 +4,14 @@
 
 | File | Description |
 |---|---|
-| `main.tex` | Main IEEE-format LaTeX source file |
+| `main.tex` | Main IEEE-format LaTeX wrapper (imports `sections/*.tex`) |
+| `sections/00_abstract.tex` | Abstract and IEEE keywords |
+| `sections/01_introduction.tex` | Section I: Introduction & contributions |
+| `sections/02_related_work.tex` | Section II: Related Work |
+| `sections/03_methodology.tex` | Section III: Dataset, pipeline, preprocessing, features & mining |
+| `sections/04_experimental_setup.tex` | Section IV: Chronological CV, tuning & calibration |
+| `sections/05_results_discussion.tex` | Section V: Holdout results, SHAP & spatial ablation |
+| `sections/06_conclusion.tex` | Section VI: Conclusion & acknowledgment |
 | `references.bib` | BibTeX bibliography with all 16 citations |
 | `figures/` | All 5 figures used in the paper |
 

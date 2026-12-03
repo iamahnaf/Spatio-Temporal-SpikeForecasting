@@ -1,0 +1,49 @@
+\section{Related Work}
+
+\subsection{Gradient Boosting and Interpretable Air Quality Modeling}
+
+Tree-based gradient boosting frameworks—XGBoost~\cite{chen2016},
+LightGBM~\cite{ke2017}, and CatBoost~\cite{prokhorenkova2018}—are widely
+adopted for tabular environmental forecasting because they capture nonlinear
+interactions between pollutant precursors and boundary-layer meteorology.
+Zhao et al.~\cite{zhao2020} demonstrated how winter boundary-layer structure
+and thermal stability govern severe PM2.5 accumulation, while Yan et
+al.~\cite{yan2021} combined ensemble trees with multi-source feature fusion
+and SHAP~\cite{lundberg2017} across Beijing stations, confirming wind speed
+and meteorological stability as primary drivers. Houdou et
+al.~\cite{houdou2024} systematically reviewed interpretable machine learning
+for air pollution forecasting and highlighted SHAP as essential for linking
+data-driven predictions to physical transport mechanisms. In the Bangladeshi
+context, Islam et al.~\cite{islam2023} evaluated regression and machine
+learning models for ground-level PM2.5 in Dhaka, whereas our work extends
+modeling nationwide across six divisions and targets rare hazardous spikes
+rather than continuous averages.
+
+\subsection{Spatio-Temporal Pattern Mining}
+
+Density-based spatio-temporal clustering (ST-DBSCAN), introduced by Birant and
+Kut~\cite{birant2007}, groups observations satisfying joint spatial and
+temporal proximity thresholds, enabling automated extraction of coherent
+pollution plumes. For inter-city dependency discovery, Chen et
+al.~\cite{chen2023} applied association rule mining to inter-city PM2.5 records
+in Hubei Province to reveal directional transport corridors, and Shen et
+al.~\cite{shen2024} scaled Apriori rule extraction to 244~Chinese cities.
+Rather than treating discovered clusters and rules solely as exploratory
+artifacts, we encode active plume membership, plume magnitude, and maximum
+lagged rule confidence directly into downstream supervised feature vectors.
+
+\subsection{Spatial Interpolation and Imbalanced Spike Classification}
+
+Inverse distance weighting (IDW) provides a classical geostatistical baseline
+for aggregating surrounding station measurements~\cite{mandal2022}. Supplying
+IDW-weighted neighbor concentrations as an exogenous predictor enables tabular
+classifiers to infer regional background buildup without explicit graph neural
+architectures. Under extreme class imbalance ($<1\%$ positive prevalence),
+resampling methods such as SMOTE~\cite{chawla2002} and class-weighted loss
+formulations are commonly paired with precision-recall threshold
+calibration~\cite{toharudin2023}. Toharudin et al.~\cite{toharudin2023}
+compared AdaBoost, XGBoost, LightGBM, and CatBoost for imbalanced PM2.5
+classification in Jakarta and showed that post-hoc threshold tuning
+substantially elevates minority-class recall. We adopt PR-AUC-driven
+chronological model selection combined with validation-set threshold
+calibration subject to a 75\% minimum recall constraint.

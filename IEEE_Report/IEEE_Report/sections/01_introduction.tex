@@ -1,0 +1,57 @@
+\section{Introduction}
+
+Bangladesh consistently experiences severe ambient particulate pollution,
+particularly during the dry winter season when brick kiln emissions, vehicular
+exhaust, and nocturnal boundary-layer inversions trap fine aerosols near the
+surface~\cite{begum2017,islam2023}. When hourly PM2.5 breaches
+150~\textmu g/m\textsuperscript{3}, acute respiratory and cardiovascular risks
+escalate rapidly for vulnerable populations. The World Health Organization
+estimates approximately 78,000 premature deaths annually in Bangladesh linked
+to ambient air pollution~\cite{who2023}, yet public agencies still lack
+short-horizon operational early-warning models tailored to extreme spike
+thresholds.
+
+Two structural bottlenecks limit existing forecasting pipelines. First,
+conventional regression models minimize mean squared error, weighting abundant
+low- and moderate-pollution hours far more heavily than rare hazardous surges.
+In our multi-city record of 208,368~hourly observations, exceedances above
+150~\textmu g/m\textsuperscript{3} constitute only 0.875\% of all hours; a
+naive classifier predicting zero spikes achieves 99.1\% accuracy while missing
+every health-critical event. Second, monitoring stations are typically modeled
+in isolation despite shared synoptic meteorology across the Bengal Delta.
+Whether regional neighbor signals at 85--395~km separation measurably improve
+1--3~h spike detection over local autoregressive persistence remains an open
+empirical question.
+
+To address both gaps, we design and rigorously evaluate a leakage-free
+spatio-temporal classification framework across six Bangladeshi divisional
+cities. The concrete contributions of this work are as follows:
+\begin{enumerate}
+  \item \textbf{Leakage-Free Extreme-Event Formulation:} We cast hazardous
+  PM2.5 forecasting ($>150$~\textmu g/m\textsuperscript{3}) as multi-horizon
+  binary classification ($t+1$~h, $t+2$~h, $t+3$~h) under a strictly
+  chronological three-way split (2022--2024 training, 2025 validation for
+  threshold calibration, and 2026 holdout testing).
+  \item \textbf{Multi-Domain Spatio-Temporal Features:} We engineer 35~derived
+  predictors alongside 12~base station and meteorological attributes (47~input
+  features; 52~after one-hot station encoding), integrating autoregressive
+  lags, rolling volatility, Cartesian wind advection vectors, quadratic IDW
+  neighbor consensus, and contemporaneous regional divergence.
+  \item \textbf{Unsupervised Pattern Mining Integration:} We apply ST-DBSCAN
+  to extract 397~regional elevated-pollution plume episodes in the training
+  data and mine directional cross-city Apriori lag rules
+  (e.g., $\text{Barisal}_{t-1} \Rightarrow \text{Khulna}_t$, confidence 0.797,
+  lift 11.00$\times$), embedding both signals as supervised predictors.
+  \item \textbf{Multi-Model Benchmark, SHAP, and Spatial Ablation:} We compare
+  chronologically tuned XGBoost, LightGBM, and CatBoost on the 2026 holdout
+  set, explain feature attributions with TreeSHAP, and run a controlled
+  ablation quantifying the operational trade-off between local persistence and
+  inter-city spatial features.
+\end{enumerate}
+
+The remainder of this paper is organized as follows. Section~II reviews related
+literature. Section~III details the dataset, preprocessing, feature
+engineering, and pattern mining pipeline. Section~IV describes the
+chronological experimental protocol, Section~V analyzes benchmark, SHAP, and
+ablation results, and Section~VI concludes with deployment tiers and future
+work.

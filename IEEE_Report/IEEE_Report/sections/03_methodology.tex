@@ -1,0 +1,207 @@
+\section{Methodology}
+
+\subsection{Dataset and Exploratory Analysis}
+
+The study dataset comprises 208,368~continuous hourly observations collected
+across six major administrative divisions of Bangladesh: Barisal, Chittagong,
+Dhaka, Khulna, Rajshahi, and Sylhet. Each station provides 34,728~hourly
+records spanning August~4, 2022 (00:00) through July~20, 2026 (23:00), with
+zero missing values and zero timestamp gaps. Every record contains six
+criteria pollutants (PM2.5, PM10, SO\textsubscript{2}, NO\textsubscript{2},
+CO, O\textsubscript{3}) and six meteorological measurements: temperature
+(TEMP), barometric pressure (PRES), dew point (DEWP), precipitation (RAIN),
+scalar wind speed (WSPM), and 16-point compass wind direction (\texttt{wd}).
+Table~\ref{tab:dataset} summarizes the dataset properties.
+
+\begin{table}[!t]
+\caption{Dataset and Partition Specification}
+\label{tab:dataset}
+\centering
+\begin{tabular}{ll}
+\toprule
+\textbf{Attribute} & \textbf{Specification} \\
+\midrule
+Raw observations       & 208,368 hourly rows (34,728 / station) \\
+Monitoring stations    & Barisal, Chittagong, Dhaka, \\
+                       & Khulna, Rajshahi, Sylhet \\
+Time span              & Aug 4, 2022 -- Jul 20, 2026 \\
+Overall spike rate     & 0.875\% (1,824 hours $>150$~\textmu g/m\textsuperscript{3}) \\
+Train subset (2022--24)& 126,720 rows (789 spikes; 0.623\%) \\
+Validation (2025)      & 52,560 rows (791 spikes; 1.505\%) \\
+Holdout test (2026)    & 28,800 rows (241 spikes; 0.837\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.88\textwidth]{figures/fig_eda.png}
+\caption{Exploratory data analysis across the six monitoring stations.
+Top-left: Pearson correlation matrix showing strong co-variation among
+PM2.5, PM10 ($r=0.95$), and CO ($r=0.78$), alongside negative correlation
+with DEWP ($r=-0.59$), TEMP ($r=-0.55$), and WSPM ($r=-0.36$). Top-right:
+city-wise PM2.5 boxplots highlighting elevated tails in Rajshahi and Dhaka.
+Bottom-left: diurnal hourly cycle. Bottom-right: monthly seasonal variation
+peaking in January ($>80$~\textmu g/m\textsuperscript{3}).}
+\label{fig:eda}
+\end{figure*}
+
+Exploratory analysis (Fig.~\ref{fig:eda}) reveals pronounced spatial and
+temporal structure. Hazardous spike prevalence varies sharply by geography,
+from 2.108\% in Rajshahi, 1.198\% in Dhaka, and 1.135\% in Khulna down to
+0.651\% in Barisal, 0.124\% in Sylhet, and 0.037\% in Chittagong. PM2.5
+exhibits strong positive Pearson correlation with PM10 ($r=0.95$), CO
+($r=0.78$), SO\textsubscript{2} ($r=0.60$), PRES ($r=0.53$), and
+NO\textsubscript{2} ($r=0.52$), and negative correlation with DEWP ($r=-0.59$),
+TEMP ($r=-0.55$), and WSPM ($r=-0.36$), consistent with cold, stagnant winter
+inversions. In Dhaka, PM2.5 autocorrelation remains high across short lags
+($0.982$ at 1~h, $0.895$ at 3~h, $0.751$ at 6~h, $0.631$ at 12~h, and $0.807$
+at 24~h), directly motivating multi-hour autoregressive predictors.
+
+\subsection{Pipeline Overview}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.88\textwidth]{figures/fig_pipeline.jpg}
+\caption{End-to-end forecasting architecture spanning raw multi-site ingestion,
+preprocessing and chronological partitioning, spatio-temporal feature
+engineering, ST-DBSCAN and Apriori pattern mining, gradient-boosted model
+tuning, and TreeSHAP evaluation.}
+\label{fig:pipeline}
+\end{figure*}
+
+As illustrated in Fig.~\ref{fig:pipeline}, the system executes six sequential
+stages: (1)~raw multi-site data ingestion, (2)~completeness auditing,
+Winsorization, and chronological splitting, (3)~multi-domain spatio-temporal
+feature engineering, (4)~unsupervised ST-DBSCAN and Apriori pattern mining,
+(5)~multi-model gradient boosting with \texttt{RandomizedSearchCV} and
+threshold calibration, and (6)~holdout test evaluation with TreeSHAP
+explainability.
+
+\subsection{Preprocessing and Chronological Partitioning}
+
+Each station passes a completeness audit verifying zero missing timestamps and
+zero duplicate $(\text{station}, \text{datetime})$ pairs. To suppress extreme
+sensor anomalies without truncating hazardous PM2.5 events, the six auxiliary
+pollutant and wind variables ($\text{PM10}, \text{SO}_2, \text{NO}_2,
+\text{CO}, \text{O}_3, \text{WSPM}$) are clipped at station-wise 1st and 99th
+percentiles, while PM2.5's upper tail is left uncapped. Target labels
+$y_{t+k} = \mathbf{1}[\text{PM2.5}_{t+k} > 150]$ for $k \in \{1,2,3\}$ are
+constructed per station prior to partitioning.
+
+After dropping the initial 24~warm-up hours per station required for 24~h lag
+initialization (144~rows each in the pre-2026 and 2026 splits), the data are
+partitioned strictly chronologically across all six cities:
+\begin{itemize}
+  \item \textbf{Training subset} (Aug~5, 2022 -- Dec~31, 2024): 126,720~rows
+  (789~spikes at $t+1$~h), used for 3-fold chronological cross-validation.
+  \item \textbf{Validation subset} (Jan~1, 2025 -- Dec~31, 2025): 52,560~rows
+  (791~spikes at $t+1$~h), covering one full annual seasonal cycle for
+  validation-driven threshold calibration.
+  \item \textbf{Holdout test set} (Jan~2, 2026 -- Jul~20, 2026): 28,800~rows
+  (241~spikes at $t+1$~h), held completely unseen until final evaluation.
+\end{itemize}
+Sorting every partition by $(\text{datetime}, \text{station})$ guarantees that
+all expanding-window CV splits advance strictly in time across the entire
+station network rather than splitting across cities.
+
+\subsection{Spatio-Temporal Feature Engineering}
+
+We construct 47~model input features (52~columns after one-hot encoding the
+six stations for XGBoost and CatBoost) spanning seven functional groups:
+\begin{enumerate}
+  \item \textbf{Base Observations (12):} Raw criteria pollutants, meteorological
+  readings, and station identifier.
+  \item \textbf{Autoregressive Lags and Differentials (9):} Station-level PM2.5
+  lags at $t-1, t-2, t-3, t-6, t-24$~h, multi-step changes
+  $\Delta_1, \Delta_3, \Delta_6$, and 3~h rate of change ($\Delta_3 / 3$).
+  \item \textbf{Rolling Dynamics and Station Z-Score (8):} Strictly causal
+  ($t-1$-shifted) rolling means and standard deviations over 3-, 6-, and 24~h
+  windows, 6~h trend ($\text{PM2.5}_t - \bar{\mu}_{6}$), and a 24~h rolling
+  station z-score.
+  \item \textbf{Cartesian Wind Advection (2):} Scalar wind speed $\text{WSPM}$
+  and compass angle $\theta$ (with $\theta_r = \theta\pi/180$) yield orthogonal
+  advection components:
+  \begin{equation}
+  u = -\text{WSPM}\sin(\theta_r),\quad
+  v = -\text{WSPM}\cos(\theta_r).
+  \label{eq:wind}
+  \end{equation}
+  \item \textbf{Spatial IDW Consensus and Regional Gap (7):} Using pairwise
+  Haversine distances $d_{ij} \in [84.9, 394.5]$~km between the six monitoring
+  stations, we compute quadratic inverse-distance weights
+  $w_{ij} = d_{ij}^{-2} / \sum_{k \neq i} d_{ik}^{-2}$ for neighbor PM2.5 and
+  neighbor wind vectors:
+  \begin{equation}
+  \text{PM2.5}_i^{\text{IDW}} = \sum_{j \neq i} w_{ij}\,\text{PM2.5}_j.
+  \label{eq:idw}
+  \end{equation}
+  We also derive neighbor offset
+  $\text{PM2.5}_i - \text{PM2.5}_i^{\text{IDW}}$, neighbor pressure ratio
+  $\text{PM2.5}_i^{\text{IDW}} / (\text{PM2.5}_i + 10^{-6})$, the fraction of
+  neighbors exceeding 100~\textmu g/m\textsuperscript{3}, and regional
+  divergence:
+  \begin{equation}
+  \text{regional\_gap}_i = \text{PM2.5}_i - \overline{\text{PM2.5}}_{\text{regional}},
+  \label{eq:gap}
+  \end{equation}
+  where $\overline{\text{PM2.5}}_{\text{regional}}$ is the contemporaneous
+  six-station mean at timestamp $t$.
+  \item \textbf{Pattern-Mining Signals (3):} Active plume flag
+  \texttt{in\_plume}, cluster count \texttt{plume\_size}, and Apriori rule
+  score \texttt{apriori\_\allowbreak propagation\_\allowbreak signal}
+  (Section~III-E).
+  \item \textbf{Cyclical Calendar Encodings (6):} Sine/cosine projections of
+  hour-of-day and month-of-year, integer day-of-week, and a weekend flag.
+\end{enumerate}
+
+\subsection{Spatio-Temporal Pattern Mining}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_mining.png}
+\caption{Unsupervised spatio-temporal pattern mining outputs on the pre-2026
+partition. Top: top 30~ST-DBSCAN plume clusters ranked by city-hour size
+(397~total clusters). Bottom: top 12~cross-city Apriori lag propagation rules
+ranked by confidence.}
+\label{fig:mining}
+\end{figure}
+
+\textbf{ST-DBSCAN Plume Clustering.} Following~\cite{birant2007}, we extract
+all elevated observations ($\text{PM2.5} > 100$~\textmu g/m\textsuperscript{3})
+and cluster contiguous multi-city episodes using spatial threshold
+$\varepsilon_{\text{spatial}} = 200$~km, temporal threshold
+$\varepsilon_{\text{temporal}} = 2$~h, and $\text{min\_samples} = 3$. Across
+10,080~elevated pre-2026 observations, ST-DBSCAN identifies 397~plume clusters and
+127~noise points, assigning active plume membership (\texttt{in\_plume}) to
+5.55\% of pre-2026 rows along with cluster size (\texttt{plume\_size}).
+
+\textbf{Apriori Cross-City Propagation Rules.} Discretizing each city's
+hourly status into binary elevated indicators ($\text{PM2.5} > 100$~\textmu g/m\textsuperscript{3})
+at lags $k \in \{1, 2, 3\}$~h, we mine pairwise rules
+$[\text{City}_A\text{ at }t-k] \Rightarrow [\text{City}_B\text{ at }t]$
+exclusively on the pre-2026 training data ($\text{min\_support}=0.01$,
+$\text{min\_confidence}=0.30$, $\text{max\_len}=2$). Table~\ref{tab:apriori}
+and Fig.~\ref{fig:mining} summarize the five highest-confidence directional
+rules, led by southwestern-to-central/northwestern co-evolution
+($\text{Barisal}_{t-1} \Rightarrow \text{Khulna}_t$ at 0.797 confidence and
+11.00$\times$ lift). At inference time, \texttt{apriori\_\allowbreak propagation\_\allowbreak signal}
+encodes the maximum confidence among active lagged rules targeting city $i$,
+firing on 10.96\% of pre-2026 observations.
+
+\begin{table}[!t]
+\caption{Top Discovered Cross-City Apriori Propagation Rules}
+\label{tab:apriori}
+\centering
+\begin{tabular}{lccc}
+\toprule
+\textbf{Rule} & \textbf{Support} & \textbf{Confidence} & \textbf{Lift} \\
+\midrule
+$\text{Barisal}_{t-1} \Rightarrow \text{Khulna}_t$    & 0.041 & 0.797 & 11.00$\times$ \\
+$\text{Barisal}_{t-1} \Rightarrow \text{Dhaka}_t$     & 0.038 & 0.733 & 9.70$\times$  \\
+$\text{Barisal}_{t-2} \Rightarrow \text{Khulna}_t$    & 0.038 & 0.732 & 10.11$\times$ \\
+$\text{Barisal}_{t-1} \Rightarrow \text{Rajshahi}_t$  & 0.037 & 0.713 & 6.36$\times$  \\
+$\text{Khulna}_{t-1}  \Rightarrow \text{Rajshahi}_t$  & 0.051 & 0.700 & 6.25$\times$  \\
+\bottomrule
+\end{tabular}
+\end{table}
