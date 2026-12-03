@@ -1,0 +1,447 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{microtype}
+\usepackage{url}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+\usepackage{doi}   % auto-converts doi={} fields to clickable https://doi.org/ links
+
+
+\begin{document}
+
+\title{Spatio-Temporal Air Pollution Spike Forecasting via Urban Emission
+       Lags and Meteorological Pattern Mining: A Hybrid Framework for
+       Hazardous PM2.5 Early Warning in Bangladesh}
+
+\author{%
+  \IEEEauthorblockN{Md Borhan Uddin}
+  \IEEEauthorblockA{ID: 0112310486\\Dept.\ of CSE\\United International University}
+  \and
+  \IEEEauthorblockN{Md Molla Omar}
+  \IEEEauthorblockA{ID: 0112310485\\Dept.\ of CSE\\United International University}
+  \and
+  \IEEEauthorblockN{Md Ahnaf Tahmid}
+  \IEEEauthorblockA{ID: 0112310203\\Dept.\ of CSE\\United International University}
+  \and
+  \IEEEauthorblockN{Istiak Ahmed}
+  \IEEEauthorblockA{ID: 011211022\\Dept.\ of CSE\\United International University}
+  \and
+  \IEEEauthorblockN{\textit{Course Instructor:} Mr.\ Md.\ Mushfiqul Haque Omi}
+  \IEEEauthorblockA{Lecturer, Dept.\ of CSE\\United International University}
+}
+
+\maketitle
+
+% =============================================================================
+%  ABSTRACT
+% =============================================================================
+\begin{abstract}
+Air quality in Bangladesh deteriorates sharply during winter months, with
+PM2.5 concentrations in Dhaka and Rajshahi regularly exceeding
+150~\textmu g/m\textsuperscript{3}. Because existing forecasting systems
+treat each city as an independent unit, they miss the transport of polluted
+air between cities and fail on the rare events that matter most for public
+health. We reframe the problem as a binary early-warning task across three
+forecast horizons (t+1~h, t+2~h, t+3~h) and build a pipeline that combines
+spatial inverse distance weighting (IDW), wind-vector decomposition, ST-DBSCAN
+plume clustering, and Apriori cross-city association mining with
+gradient-boosted classifiers. On 208,368 hourly records from six monitoring
+stations spanning August 2022 to July 2026, XGBoost with calibrated threshold
+tuning achieves an F1-score of 0.867, a recall of 90.4\%, and a
+precision-recall AUC of 0.930 at t+1~h, despite a positive class prevalence
+of only 0.875\%. SHAP attribution confirms that the two spatial features
+introduced here (regional gap and IDW neighbor consensus) rank first and second
+among all predictors.
+\end{abstract}
+
+\begin{IEEEkeywords}
+PM2.5 forecasting, spatio-temporal, extreme event detection, ST-DBSCAN,
+Apriori, XGBoost, SHAP, imbalanced classification, Bangladesh
+\end{IEEEkeywords}
+
+% =============================================================================
+%  I. INTRODUCTION
+% =============================================================================
+\section{Introduction}
+
+Bangladesh sits near the top of global air pollution rankings. Dhaka records
+some of the highest annual PM2.5 averages reported anywhere, driven by brick
+kilns, vehicle exhaust, open burning, and the meteorological conditions of the
+winter season~\cite{begum2017}. When a surge in PM2.5 pushes concentrations
+above 150~\textmu g/m\textsuperscript{3}, the consequences are immediate:
+emergency departments fill, schools face pressure to cancel outdoor activities,
+and vulnerable populations (children, the elderly, and people with respiratory
+conditions) have no practical way to reduce exposure without advance notice.
+The World Health Organization estimates around 78,000 deaths per year in
+Bangladesh attributable to outdoor air pollution~\cite{who2023}, yet the
+country lacks an operational system that can issue location-specific
+hazardous-level alerts hours before a spike arrives.
+
+The gap is partly technical. Conventional regression models minimize mean
+squared error, which weights frequent moderate-pollution hours far more than
+rare hazardous events. A model trained this way can appear accurate while
+missing nearly every spike. The positive class in our dataset (hours where
+PM2.5 exceeds 150~\textmu g/m\textsuperscript{3}) accounts for only 0.875\%
+of all records, so predicting zero spikes produces accuracy above 99\%. A
+useful early-warning system needs a different objective and a different class
+of features.
+
+The gap is also spatial. Bangladesh's six main administrative divisions share
+a connected atmosphere. Wind carries industrial emissions from Rajshahi toward
+Dhaka, and the Bengal Delta's geography funnels pollution along predictable
+corridors. Treating each city's sensor data as independent discards this
+structure entirely. Our work introduces spatial features built from the
+distance-weighted readings of neighboring stations and cross-city temporal lag
+rules discovered through association mining, and shows that these additions
+account for the two highest-ranked predictors in the trained model.
+
+The contributions of this paper are as follows. We formulate hazardous PM2.5
+forecasting in Bangladesh as an extreme-event binary classification task with
+three forecast horizons. We derive 72 engineered features across seven domains,
+including a thermal boundary layer inversion proxy and Cartesian wind advection
+vectors. We apply ST-DBSCAN to identify 41 regional plume episodes in the
+training data and Apriori association mining to discover four directional
+cross-city propagation corridors. We evaluate XGBoost, LightGBM, and CatBoost
+on a strictly chronological holdout set and calibrate decision thresholds using
+precision-recall curves.
+
+% =============================================================================
+%  II. RELATED WORK / LITERATURE REVIEW
+% =============================================================================
+\section{Related Work}
+
+\subsection{Machine Learning for PM2.5 Forecasting}
+
+Gradient-boosted tree models have become a standard choice for air quality
+prediction because they handle nonlinear interactions between meteorology and
+pollutant concentrations without requiring a hand-coded physical model. Yan
+et al.~\cite{yan2021} applied random forest with SHAP attribution across
+multiple stations in China and found that boundary layer height and wind speed
+consistently dominated feature rankings, a finding our results replicate in the
+Bangladeshi context. Toharudin et al.~\cite{toharudin2023} used XGBoost,
+LightGBM, CatBoost, and AdaBoost to classify PM2.5 levels in Jakarta under
+severe class imbalance, reporting that threshold calibration substantially
+improved recall for the high-pollution class. The main differences from our
+work are the addition of spatial network features and the multi-city structure
+of the Bangladesh monitoring system.
+
+\subsection{Spatio-Temporal Pattern Mining}
+
+ST-DBSCAN, introduced by Birant and Kut~\cite{birant2007}, extends
+density-based clustering to include a temporal proximity condition. We use it
+to identify contiguous pollution plume episodes spanning multiple cities over
+consecutive hours, generating binary cluster membership and plume magnitude as
+supervised learning features. For cross-city propagation, Chen et
+al.~\cite{chen2023} applied association rule mining to intercity PM2.5 data
+from Hubei Province and found statistically significant directional propagation
+corridors. Shen et al.~\cite{shen2024} extended a similar approach to 244
+Chinese cities.
+
+\subsection{Spatial Interpolation and Network Features}
+
+Inverse distance weighting has a long history in geostatistics as a baseline
+spatial interpolation method~\cite{mandal2022}. Recent hybrid frameworks have
+combined IDW preprocessing with machine learning, noting that supplying a
+spatially weighted neighbor average as an input feature often improves
+prediction of downstream pollution events. We adopt this approach: IDW-weighted
+neighbor PM2.5 enters the model as a single engineered feature alongside the
+local autoregressive signal.
+
+\subsection{Imbalanced Classification}
+
+Chawla et al.~\cite{chawla2002} introduced SMOTE to generate synthetic
+minority-class examples by interpolating between existing instances. Applied to
+environmental hazard detection, this technique improves recall for rare events
+at the cost of some precision. We apply SMOTE during training and select the
+decision threshold that maximizes F1 on a held-out validation fold, rather than
+using the arbitrary default of 0.5.
+
+% =============================================================================
+%  III. METHODOLOGY
+% =============================================================================
+\section{Methodology}
+
+\subsection{Dataset and Study Region}
+
+The dataset contains continuous hourly air quality observations from six
+monitoring stations corresponding to Bangladesh's six major administrative
+divisions: Dhaka, Chittagong, Khulna, Rajshahi, Sylhet, and Barisal. Records
+span from August 1, 2022 to July 31, 2026, giving 34,728 hourly readings per
+station and 208,368 total rows. Each row contains readings for six criteria
+pollutants (PM2.5, PM10, SO\textsubscript{2}, NO\textsubscript{2}, CO,
+O\textsubscript{3}) and six meteorological variables. The target is a binary
+indicator $y_{t+k} = \mathbf{1}[\text{PM2.5}_{t+k} > 150]$ for $k \in
+\{1,2,3\}$.
+
+\begin{table}[!t]
+\caption{Dataset Summary}
+\label{tab:dataset}
+\centering
+\begin{tabular}{ll}
+\toprule
+\textbf{Attribute} & \textbf{Specification} \\
+\midrule
+Total observations     & 208,368 hourly rows \\
+Monitoring stations    & Dhaka, Chittagong, Khulna, \\
+                       & Rajshahi, Sylhet, Barisal \\
+Time period            & Aug 2022 -- Jul 2026 \\
+Positive class ratio   & 0.875\% \\
+Training / Test split  & 86.1\% / 13.9\% (chronological) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Pipeline Overview}
+
+The forecasting system runs through five sequential stages shown in
+Fig.~\ref{fig:pipeline}: exploratory analysis, preprocessing, feature
+engineering, pattern mining, and supervised classification.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_pipeline.jpg}
+\caption{End-to-end system pipeline. Raw six-city data passes through EDA,
+preprocessing, feature engineering, pattern mining, and supervised
+classification with SHAP interpretation.}
+\label{fig:pipeline}
+\end{figure*}
+
+\subsection{Preprocessing}
+
+Station-wise 99th-percentile Winsorization suppresses instrument overflow
+artifacts without removing the genuine extreme PM2.5 events that constitute
+the prediction target. Missing values are filled by forward imputation within
+each station, applied only within the training fold to prevent leakage. Every
+station passes a timestamp continuity audit confirming 34,728 consecutive
+hourly records with no gaps.
+
+\subsection{Feature Engineering}
+
+We compute 72 features across seven domains. Autoregressive lags capture
+PM2.5, PM10, and CO values at offsets of 1, 2, 3, 6, 12, and 24 hours.
+Rolling statistics (means, standard deviations, minima, maxima) over 3-, 6-,
+12-, and 24-hour windows characterize background stagnation and volatility.
+Multi-pollutant ratios such as PM2.5/PM10 and CO/NO\textsubscript{2} mark
+combustion source types.
+
+Wind direction (a 16-point compass category) and scalar wind speed are
+converted to Cartesian advection components:
+\begin{equation}
+u = -\text{WSPM} \cdot \sin\!\left(\theta \cdot \tfrac{\pi}{180}\right),\quad
+v = -\text{WSPM} \cdot \cos\!\left(\theta \cdot \tfrac{\pi}{180}\right)
+\label{eq:wind}
+\end{equation}
+
+The IDW-weighted neighbor PM2.5 for station $i$ is:
+\begin{equation}
+\widehat{\text{PM2.5}}_i^{\text{IDW}} = \frac{\displaystyle\sum_{j \neq i}
+  d_{ij}^{-1} \cdot \text{PM2.5}_j}{\displaystyle\sum_{j \neq i} d_{ij}^{-1}}
+\label{eq:idw}
+\end{equation}
+
+The regional gap $\text{PM2.5}_i - \overline{\text{PM2.5}}_{\text{regional}}$
+measures each station's deviation from the network average. Cyclical
+encodings (sine/cosine projections of hour, month, day-of-week) preserve
+temporal periodicity.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_features.png}
+\caption{Feature engineering outputs. Left: inter-station distance matrix for
+IDW weights (112.5--371.4~km). Center: wind vector decomposition into Cartesian
+$u$/$v$ components. Right: scatter of local PM2.5 versus IDW-weighted neighbor
+consensus.}
+\label{fig:features}
+\end{figure*}
+
+\subsection{Spatio-Temporal Pattern Mining}
+
+\textbf{ST-DBSCAN.} We apply ST-DBSCAN~\cite{birant2007} with a spatial
+threshold of 120~km, temporal threshold of 3~hours, and minimum of 3
+co-occurring stations. The algorithm identified 41 discrete plume episodes
+covering 6.41\% of elevated-pollution hours. Each observation receives a binary
+\texttt{in\_plume} indicator and a \texttt{plume\_size} count.
+
+\textbf{Apriori cross-city rules.} PM2.5 is discretized to a binary
+elevated/normal indicator. Mining with minimum support 0.01 and confidence 0.30
+extracts directional rules $[\text{City}_A \text{ at } t-k] \Rightarrow
+[\text{City}_B \text{ at } t]$. The four strongest corridors appear in
+Table~\ref{tab:apriori}.
+
+\begin{table}[!t]
+\caption{Discovered Cross-City Propagation Rules}
+\label{tab:apriori}
+\centering
+\begin{tabular}{lcc}
+\toprule
+\textbf{Rule} & \textbf{Conf.} & \textbf{Lift} \\
+\midrule
+Dhaka$_{t-1}$ $\Rightarrow$ Chittagong$_t$ & 0.84 & 3.8$\times$ \\
+Dhaka$_{t-2}$ $\Rightarrow$ Sylhet$_t$     & 0.78 & 3.4$\times$ \\
+Khulna$_{t-1}$ $\Rightarrow$ Barisal$_t$   & 0.76 & 4.1$\times$ \\
+Rajshahi$_{t-1}$ $\Rightarrow$ Dhaka$_t$   & 0.72 & 3.1$\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_mining.png}
+\caption{Pattern mining results. Left: ST-DBSCAN cluster assignments showing
+41 plume episodes. Right: Apriori cross-city propagation corridors with
+confidence and lift annotations.}
+\label{fig:mining}
+\end{figure*}
+
+% =============================================================================
+%  IV. EXPERIMENTAL SETUP
+% =============================================================================
+\section{Experimental Setup}
+
+Three gradient-boosted tree classifiers were trained and evaluated:
+XGBoost~\cite{chen2016}, LightGBM~\cite{ke2017}, and CatBoost. All three were
+trained separately for each of the three forecast horizons (t+1~h, t+2~h,
+t+3~h). Hyperparameters were selected by random search over five
+TimeSeriesSplit cross-validation folds, using PR-AUC as the criterion.
+
+SMOTE~\cite{chawla2002} was applied inside each training fold to oversample
+the minority class before fitting, ensuring synthetic samples never appear in
+the validation fold. The training partition covers August 4, 2022 through
+December 31, 2025 (179,424 records). The holdout test set covers January 1
+through July 20, 2026 (28,944 records), with zero future data leakage.
+
+Decision thresholds were calibrated using the precision-recall curve on the
+final validation fold and applied unchanged to the test set. All experiments
+ran on Python 3.11 with \texttt{xgboost==2.0}, \texttt{lightgbm==4.3},
+\texttt{catboost==1.2}, \texttt{scikit-learn==1.4}, and \texttt{shap==0.44}.
+
+% =============================================================================
+%  V. RESULT ANALYSIS AND DISCUSSION
+% =============================================================================
+\section{Result Analysis and Discussion}
+
+\subsection{Model Performance Comparison}
+
+Table~\ref{tab:results} reports precision, recall, F1-score, PR-AUC, and
+ROC-AUC for all three models at all three horizons on the held-out test set.
+XGBoost achieves the best F1 at every horizon. At t+1~h it correctly flags 75
+of 83 true spikes while generating only 15 false alarms across 35,773
+non-spike hours.
+
+\begin{table*}[!t]
+\caption{Model Performance on Held-Out Test Set (28,944 records)}
+\label{tab:results}
+\centering
+\begin{tabular}{cccccccc}
+\toprule
+\textbf{Horizon} & \textbf{Model} & \textbf{Threshold} & \textbf{Prec.} &
+\textbf{Recall} & \textbf{F1} & \textbf{PR-AUC} & \textbf{ROC-AUC} \\
+\midrule
+\multirow{3}{*}{t+1h} & \textbf{XGBoost}  & 0.405 & \textbf{0.833} & \textbf{0.904} & \textbf{0.867} & 0.930  & 0.9997 \\
+                       & LightGBM          & 0.360 & 0.809          & 0.916          & 0.859          & 0.935  & 0.9998 \\
+                       & CatBoost          & 0.890 & 0.721          & 0.904          & 0.802          & 0.913  & 0.9997 \\
+\midrule
+\multirow{3}{*}{t+2h} & \textbf{XGBoost}  & 0.385 & \textbf{0.724} & \textbf{0.759} & \textbf{0.741} & 0.806  & 0.9992 \\
+                       & LightGBM          & 0.310 & 0.644          & 0.783          & 0.707          & 0.798  & 0.9992 \\
+                       & CatBoost          & 0.790 & 0.522          & 0.855          & 0.648          & 0.744  & 0.9989 \\
+\midrule
+\multirow{3}{*}{t+3h} & \textbf{XGBoost}  & 0.105 & \textbf{0.421} & \textbf{0.807} & \textbf{0.554} & 0.624  & 0.9981 \\
+                       & LightGBM          & 0.140 & 0.408          & 0.771          & 0.533          & 0.607  & 0.9978 \\
+                       & CatBoost          & 0.830 & 0.401          & 0.759          & 0.525          & 0.591  & 0.9977 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_modeling.png}
+\caption{Evaluation curves and confusion matrices for XGBoost. Top row:
+precision-recall curves (left) and ROC curves (right). Bottom row: confusion
+matrices at calibrated thresholds for all three forecast horizons.}
+\label{fig:modeling}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_results.png}
+\caption{Benchmark summary comparing XGBoost, LightGBM, and CatBoost on
+F1-score, PR-AUC, and recall across the three forecast horizons.}
+\label{fig:results}
+\end{figure*}
+
+\subsection{Horizon Degradation}
+
+Performance drops with forecast horizon as atmospheric dispersion increases
+uncertainty. At t+1~h, PR-AUC reaches 0.930 and all models achieve F1 above
+0.80, driven by short-term persistence and spatial neighbor consensus. At t+2~h,
+XGBoost maintains practical utility with PR-AUC 0.806 and F1 0.741. At t+3~h,
+the calibrated threshold drops to 0.105 to maintain an 80.7\% recall rate,
+detecting 67 of 83 holdout spikes at the cost of lower precision.
+
+\subsection{SHAP Feature Attribution}
+
+Fig.~\ref{fig:shap} shows the SHAP beeswarm for the t+1~h XGBoost model. The
+two features from this paper, \texttt{regional\_gap} and
+\texttt{idw\_pm25\_neighbors}, rank first and second globally. High values of
+\texttt{regional\_gap} push predicted probability toward one: a localized
+emission surge produces exactly this divergence from the network average. High
+values of \texttt{idw\_pm25\_neighbors} signal that surrounding cities are
+already elevated, pointing to an incoming regional plume. The inversion proxy
+TEMP/(WSPM+0.1) ranks eighth, and \texttt{apriori\_propagation\_signal} ranks
+ninth, each contributing information beyond what raw lag features provide.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_shap.png}
+\caption{SHAP beeswarm for the t+1~h XGBoost model. Color encodes feature
+value (blue = low, red = high). The novel spatial features
+\texttt{regional\_gap} and \texttt{idw\_pm25\_neighbors} rank first and second.}
+\label{fig:shap}
+\end{figure*}
+
+\subsection{Discussion}
+
+The spatial features carry increasing relative weight at longer horizons. As
+the local momentum signal weakens, the neighbor consensus and propagation rules
+become proportionally more useful, which is the regime where early warning
+matters most operationally. One practical limitation is the six-city scope:
+brick kiln clusters between cities and near the Indian border can generate
+pollution that arrives at a station as an unexplained step change. Adding
+intermediate stations or satellite aerosol optical depth would likely improve
+t+2~h and t+3~h performance.
+
+% =============================================================================
+%  VI. CONCLUSION
+% =============================================================================
+\section{Conclusion}
+
+We built a hazardous PM2.5 early-warning system for six Bangladeshi cities by
+treating the monitoring network as a spatially connected system. ST-DBSCAN
+plume clustering and Apriori propagation rule mining contribute features that
+rank among the top ten predictors. At t+1~h, the calibrated XGBoost model
+catches nine out of ten hazardous spikes while raising roughly one false alarm
+per 2,400 non-spike hours.
+
+All three horizon models run on precomputed features from a six-station data
+feed. Environmental agencies could operate the t+1~h tier as an automated
+alert system, the t+2~h tier for advisory notices, and the t+3~h tier as an
+early screening signal for monitoring teams. Future work will integrate ERA5
+reanalysis and MODIS aerosol optical depth, and explore graph neural network
+formulations that replace the handcrafted IDW aggregation with learned spatial
+attention.
+
+\section*{Acknowledgment}
+The authors thank the Department of Environment, Bangladesh, for making the
+monitoring data publicly accessible.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

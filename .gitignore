@@ -2,3 +2,5 @@
 *.venv
 *.pptx
 *.txt
+*.zip
+/IEE_Report
