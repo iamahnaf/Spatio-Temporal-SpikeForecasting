@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import joblib
+import lightgbm as lgb
 import numpy as np
 import pandas as pd
-import lightgbm as lgb
 from catboost import CatBoostClassifier
 from sklearn.metrics import (
     average_precision_score,
@@ -20,11 +21,14 @@ from xgboost import XGBClassifier
 
 PROJECT_DIR = Path(__file__).resolve().parent
 TRAIN_PATH = PROJECT_DIR / "train_features_v3.csv"
+TEST_PATH = PROJECT_DIR / "test_features_v3.csv"
+MODELS_DIR = PROJECT_DIR / "models"
 RESULTS_PATH = PROJECT_DIR / "model_comparison_random_search.csv"
-THRESHOLD_GRID = np.linspace(0.10, 0.90, 161)
+PREDS_DIR = PROJECT_DIR / "test_predictions"
+THRESHOLD_GRID = np.linspace(0.01, 0.95, 189)
 RECALL_FLOOR = 0.75
 HORIZONS = [1, 2, 3]
-TRAIN_SPLIT = 0.8
+VAL_CUTOFF = pd.Timestamp("2025-01-01")
 NON_FEATURE_COLS = [
     "No",
     "year",
@@ -38,43 +42,48 @@ NON_FEATURE_COLS = [
     "spike_t+3",
 ]
 
+MODELS_DIR.mkdir(exist_ok=True)
+PREDS_DIR.mkdir(exist_ok=True)
+
 
 def get_feature_cols(df: pd.DataFrame) -> list[str]:
     return [c for c in df.columns if c not in NON_FEATURE_COLS]
 
 
-def prep_xy(df: pd.DataFrame, target_col: str):
+def prep_xy_lgb(df: pd.DataFrame, target_col: str):
     feature_cols = get_feature_cols(df)
     X = df[feature_cols].copy()
-    y = df[target_col].astype(int)
-    return X, y
+    X["station"] = X["station"].astype("category")
+    y = df[target_col].astype(int).reset_index(drop=True)
+    return X.reset_index(drop=True), y
 
 
-def prep_xy_ohe(train_df: pd.DataFrame, val_df: pd.DataFrame, target_col: str):
-    train_features = train_df[[c for c in train_df.columns if c not in NON_FEATURE_COLS and c != "station"]].copy()
-    val_features = val_df[[c for c in val_df.columns if c not in NON_FEATURE_COLS and c != "station"]].copy()
-
+def prep_xy_ohe(train_df: pd.DataFrame, val_df: pd.DataFrame, test_df: pd.DataFrame, target_col: str):
+    numeric_cols = [c for c in get_feature_cols(train_df) if c != "station"]
     enc = OneHotEncoder(handle_unknown="ignore", sparse_output=False)
     train_station = enc.fit_transform(train_df[["station"]])
     val_station = enc.transform(val_df[["station"]])
+    test_station = enc.transform(test_df[["station"]])
+    station_cols = [f"station_{v}" for v in enc.categories_[0]]
 
-    train_station_df = pd.DataFrame(
-        train_station,
-        columns=[f"station_{v}" for v in enc.categories_[0]],
-        index=train_df.index,
+    def build_x(d, sta_arr):
+        return pd.concat(
+            [
+                d[numeric_cols].reset_index(drop=True),
+                pd.DataFrame(sta_arr, columns=station_cols),
+            ],
+            axis=1,
+        )
+
+    return (
+        build_x(train_df, train_station),
+        train_df[target_col].astype(int).reset_index(drop=True),
+        build_x(val_df, val_station),
+        val_df[target_col].astype(int).reset_index(drop=True),
+        build_x(test_df, test_station),
+        test_df[target_col].astype(int).reset_index(drop=True),
+        list(enc.categories_[0]),
     )
-    val_station_df = pd.DataFrame(
-        val_station,
-        columns=[f"station_{v}" for v in enc.categories_[0]],
-        index=val_df.index,
-    )
-
-    X_train = pd.concat([train_features.reset_index(drop=True), train_station_df.reset_index(drop=True)], axis=1)
-    X_val = pd.concat([val_features.reset_index(drop=True), val_station_df.reset_index(drop=True)], axis=1)
-
-    y_train = train_df[target_col].astype(int).reset_index(drop=True)
-    y_val = val_df[target_col].astype(int).reset_index(drop=True)
-    return X_train, y_train, X_val, y_val
 
 
 def get_best_threshold(y_true, y_proba, thresholds=None):
@@ -119,57 +128,23 @@ def get_best_threshold(y_true, y_proba, thresholds=None):
     return best_threshold, best_f1, best_recall, best_precision
 
 
-def lightgbm_model_for_horizon(horizon: int):
-    target_col = f"spike_t+{horizon}"
-    # tuned version from the current pipeline
-    scale_pos_weight = None
-    return lgb.LGBMClassifier(
-        objective="binary",
-        n_estimators=1500,
-        learning_rate=0.025,
-        num_leaves=80,
-        min_child_samples=40,
-        subsample=0.9,
-        subsample_freq=1,
-        colsample_bytree=0.8,
-        reg_alpha=0.05,
-        reg_lambda=1.5,
-        max_depth=-1,
-        random_state=42,
-        n_jobs=-1,
-        verbosity=-1,
-        feature_fraction_bynode=0.8,
-    )
-
-
-def xgb_model_for_horizon(horizon: int):
-    return XGBClassifier(
-        objective="binary:logistic",
-        eval_metric="logloss",
-        tree_method="hist",
-        random_state=42,
-        n_jobs=-1,
-    )
-
-
-def catboost_model_for_horizon(horizon: int):
-    return CatBoostClassifier(
-        loss_function="Logloss",
-        eval_metric="AUC",
-        verbose=False,
-        random_seed=42,
-        auto_class_weights="Balanced",
-        thread_count=-1,
-        allow_writing_files=False,
-    )
-
-
-def tune_and_score(model_name: str, model, param_dist: dict, X_train, y_train, X_val, y_val):
+def tune_and_evaluate(
+    model_name: str,
+    estimator,
+    param_dist: dict,
+    n_iter: int,
+    X_train,
+    y_train,
+    X_val,
+    y_val,
+    X_test,
+    y_test,
+):
     cv = TimeSeriesSplit(n_splits=3)
     search = RandomizedSearchCV(
-        estimator=model,
+        estimator=estimator,
         param_distributions=param_dist,
-        n_iter=6,
+        n_iter=n_iter,
         scoring="average_precision",
         cv=cv,
         random_state=42,
@@ -179,118 +154,124 @@ def tune_and_score(model_name: str, model, param_dist: dict, X_train, y_train, X
     search.fit(X_train, y_train)
     best_model = search.best_estimator_
 
-    best_model.fit(X_train, y_train)
+    val_proba = best_model.predict_proba(X_val)[:, 1]
+    best_thr, val_f1, val_recall, val_precision = get_best_threshold(y_val, val_proba)
 
-    y_proba = best_model.predict_proba(X_val)[:, 1]
-    best_thr, best_f1, best_recall, best_precision = get_best_threshold(y_val, y_proba)
-    y_pred = (y_proba >= best_thr).astype(int)
+    test_proba = best_model.predict_proba(X_test)[:, 1]
+    test_pred = (test_proba >= best_thr).astype(int)
+    tn, fp, fn, tp = confusion_matrix(y_test, test_pred).ravel()
 
     metrics = {
         "model": model_name,
-        "best_params": search.best_params_,
-        "best_cv_ap": search.best_score_,
-        "best_threshold": best_thr,
-        "valid_f1": best_f1,
-        "valid_recall": best_recall,
-        "valid_precision": best_precision,
-        "f1": f1_score(y_val, y_pred),
-        "recall": recall_score(y_val, y_pred),
-        "precision": precision_score(y_val, y_pred, zero_division=0),
-        "roc_auc": roc_auc_score(y_val, y_proba),
-        "pr_auc": average_precision_score(y_val, y_proba),
+        "best_params": str(search.best_params_),
+        "best_cv_ap": float(search.best_score_),
+        "best_threshold": float(best_thr),
+        "valid_f1": float(val_f1),
+        "valid_recall": float(val_recall),
+        "valid_precision": float(val_precision),
+        "valid_pr_auc": float(average_precision_score(y_val, val_proba)),
+        "f1": float(f1_score(y_test, test_pred, zero_division=0)),
+        "recall": float(recall_score(y_test, test_pred, zero_division=0)),
+        "precision": float(precision_score(y_test, test_pred, zero_division=0)),
+        "roc_auc": float(roc_auc_score(y_test, test_proba)),
+        "pr_auc": float(average_precision_score(y_test, test_proba)),
+        "tp": int(tp),
+        "fp": int(fp),
+        "fn": int(fn),
+        "tn": int(tn),
     }
-
-    tn, fp, fn, tp = confusion_matrix(y_val, y_pred).ravel()
-    metrics.update({"tp": tp, "fp": fp, "fn": fn, "tn": tn})
-    return metrics
+    return metrics, best_model, test_proba
 
 
-def tune_xgboost(X_train, y_train, X_val, y_val):
-    model = xgb_model_for_horizon(1)
-    param_dist = {
-        "n_estimators": [400, 600, 900, 1200],
-        "max_depth": [3, 4, 5, 6, 8],
-        "learning_rate": [0.01, 0.03, 0.05, 0.08],
-        "subsample": [0.7, 0.85, 1.0],
-        "colsample_bytree": [0.7, 0.85, 1.0],
-        "min_child_weight": [1, 3, 5, 10],
-        "gamma": [0, 0.1, 0.5],
-    }
-    return tune_and_score("XGBoost", model, param_dist, X_train, y_train, X_val, y_val)
-
-
-def tune_catboost(X_train, y_train, X_val, y_val):
-    model = catboost_model_for_horizon(1)
-    param_dist = {
-        "iterations": [400, 600, 900, 1200],
-        "depth": [4, 6, 8, 10],
-        "learning_rate": [0.01, 0.03, 0.05, 0.08],
-        "l2_leaf_reg": [1, 3, 5, 9],
-        "subsample": [0.7, 0.85, 1.0],
-        "min_data_in_leaf": [20, 50, 100],
-        "colsample_bylevel": [0.7, 0.85, 1.0],
-    }
-    return tune_and_score("CatBoost", model, param_dist, X_train, y_train, X_val, y_val)
-
-
-def train_lightgbm(X_train, y_train, X_val, y_val):
-    model = lightgbm_model_for_horizon(1)
-    model.fit(
-        X_train,
-        y_train,
-        categorical_feature=["station"],
-        eval_set=[(X_val, y_val)],
-        eval_metric="average_precision",
-        callbacks=[lgb.early_stopping(60, verbose=False)],
-    )
-    y_proba = model.predict_proba(X_val)[:, 1]
-    best_thr, best_f1, best_recall, best_precision = get_best_threshold(y_val, y_proba)
-    y_pred = (y_proba >= best_thr).astype(int)
-
-    metrics = {
-        "model": "LightGBM",
-        "best_params": model.get_params(),
-        "best_cv_ap": None,
-        "best_threshold": best_thr,
-        "valid_f1": best_f1,
-        "valid_recall": best_recall,
-        "valid_precision": best_precision,
-        "f1": f1_score(y_val, y_pred),
-        "recall": recall_score(y_val, y_pred),
-        "precision": precision_score(y_val, y_pred, zero_division=0),
-        "roc_auc": roc_auc_score(y_val, y_proba),
-        "pr_auc": average_precision_score(y_val, y_proba),
-    }
-    tn, fp, fn, tp = confusion_matrix(y_val, y_pred).ravel()
-    metrics.update({"tp": tp, "fp": fp, "fn": fn, "tn": tn})
-    return metrics
-
-
-def evaluate_horizon(horizon: int):
-    df = pd.read_csv(TRAIN_PATH)
-    df["datetime"] = pd.to_datetime(df["datetime"])
-    df = df.sort_values(["station", "datetime"]).copy()
-
-    split = int(len(df) * TRAIN_SPLIT)
-    train_df = df.iloc[:split].copy()
-    val_df = df.iloc[split:].copy()
-
-    train_df_lgb = train_df.copy()
-    val_df_lgb = val_df.copy()
-    train_df_lgb["station"] = train_df_lgb["station"].astype("category")
-    val_df_lgb["station"] = val_df_lgb["station"].astype("category")
-
+def evaluate_horizon(horizon: int, train_df: pd.DataFrame, val_df: pd.DataFrame, test_df: pd.DataFrame):
     target_col = f"spike_t+{horizon}"
-    X_train_lgb, y_train_lgb = prep_xy(train_df_lgb, target_col)
-    X_val_lgb, y_val_lgb = prep_xy(val_df_lgb, target_col)
 
-    X_train_xgb, y_train_xgb, X_val_xgb, y_val_xgb = prep_xy_ohe(train_df, val_df, target_col)
-    X_train_cat, y_train_cat, X_val_cat, y_val_cat = prep_xy_ohe(train_df, val_df, target_col)
+    X_tr_ohe, y_tr_ohe, X_va_ohe, y_va_ohe, X_te_ohe, y_te_ohe, station_cats = prep_xy_ohe(
+        train_df, val_df, test_df, target_col
+    )
+    X_tr_lgb, y_tr_lgb = prep_xy_lgb(train_df, target_col)
+    X_va_lgb, y_va_lgb = prep_xy_lgb(val_df, target_col)
+    X_te_lgb, y_te_lgb = prep_xy_lgb(test_df, target_col)
 
     rows = []
-    rows.append(train_lightgbm(X_train_lgb, y_train_lgb, X_val_lgb, y_val_lgb))
-    rows.append(tune_xgboost(X_train_xgb, y_train_xgb, X_val_xgb, y_val_xgb))
-    rows.append(tune_catboost(X_train_cat, y_train_cat, X_val_cat, y_val_cat))
+
+    xgb_est = XGBClassifier(
+        objective="binary:logistic",
+        eval_metric="logloss",
+        tree_method="hist",
+        random_state=42,
+        n_jobs=-1,
+    )
+    xgb_params = {
+        "n_estimators": [400, 600, 900],
+        "max_depth": [3, 4, 5, 6],
+        "learning_rate": [0.01, 0.03, 0.05],
+        "subsample": [0.8, 0.9],
+        "colsample_bytree": [0.7, 0.85, 1.0],
+        "min_child_weight": [1, 3, 5],
+    }
+    xgb_m, xgb_model, xgb_proba = tune_and_evaluate(
+        "XGBoost", xgb_est, xgb_params, 6, X_tr_ohe, y_tr_ohe, X_va_ohe, y_va_ohe, X_te_ohe, y_te_ohe
+    )
+    rows.append(xgb_m)
+    joblib.dump(
+        {
+            "model": xgb_model,
+            "threshold": xgb_m["best_threshold"],
+            "feature_columns": list(X_tr_ohe.columns),
+            "station_categories": station_cats,
+        },
+        MODELS_DIR / f"xgb_spike_t{horizon}.joblib",
+    )
+
+    lgb_est = lgb.LGBMClassifier(
+        objective="binary",
+        random_state=42,
+        n_jobs=-1,
+        verbosity=-1,
+    )
+    lgb_params = {
+        "n_estimators": [400, 700, 1000],
+        "learning_rate": [0.01, 0.03, 0.05],
+        "num_leaves": [31, 63, 80],
+        "min_child_samples": [20, 40, 60],
+        "subsample": [0.8, 0.9],
+        "colsample_bytree": [0.7, 0.85, 1.0],
+    }
+    lgb_m, lgb_model, lgb_proba = tune_and_evaluate(
+        "LightGBM", lgb_est, lgb_params, 6, X_tr_lgb, y_tr_lgb, X_va_lgb, y_va_lgb, X_te_lgb, y_te_lgb
+    )
+    rows.append(lgb_m)
+    joblib.dump(lgb_model, MODELS_DIR / f"lgbm_spike_t{horizon}.joblib")
+
+    cat_est = CatBoostClassifier(
+        loss_function="Logloss",
+        eval_metric="AUC",
+        verbose=False,
+        random_seed=42,
+        auto_class_weights="Balanced",
+        thread_count=-1,
+        allow_writing_files=False,
+    )
+    cat_params = {
+        "iterations": [400, 600, 800],
+        "depth": [4, 6, 8],
+        "learning_rate": [0.02, 0.04, 0.06],
+        "l2_leaf_reg": [1, 3, 5],
+    }
+    cat_m, _, cat_proba = tune_and_evaluate(
+        "CatBoost", cat_est, cat_params, 4, X_tr_ohe, y_tr_ohe, X_va_ohe, y_va_ohe, X_te_ohe, y_te_ohe
+    )
+    rows.append(cat_m)
+
+    pd.DataFrame(
+        {
+            "y_true": y_te_ohe,
+            "xgb_proba": xgb_proba,
+            "lgb_proba": lgb_proba,
+            "cat_proba": cat_proba,
+        }
+    ).to_csv(PREDS_DIR / f"test_proba_t{horizon}.csv", index=False)
 
     result = pd.DataFrame(rows)
     result.insert(0, "horizon", horizon)
@@ -298,35 +279,54 @@ def evaluate_horizon(horizon: int):
 
 
 def main():
+    train_full = pd.read_csv(TRAIN_PATH)
+    test_df = pd.read_csv(TEST_PATH)
+
+    train_full["datetime"] = pd.to_datetime(train_full["datetime"])
+    test_df["datetime"] = pd.to_datetime(test_df["datetime"])
+
+    # Strictly chronological ordering across all stations
+    train_full = train_full.sort_values(["datetime", "station"]).reset_index(drop=True)
+    test_df = test_df.sort_values(["datetime", "station"]).reset_index(drop=True)
+
+    train_df = train_full[train_full["datetime"] < VAL_CUTOFF].reset_index(drop=True)
+    val_df = train_full[train_full["datetime"] >= VAL_CUTOFF].reset_index(drop=True)
+
+    print(f"Train_sub: {len(train_df):,} ({train_df['datetime'].min()} -> {train_df['datetime'].max()})")
+    print(f"Valid:     {len(val_df):,} ({val_df['datetime'].min()} -> {val_df['datetime'].max()})")
+    print(f"Test:      {len(test_df):,} ({test_df['datetime'].min()} -> {test_df['datetime'].max()})")
+
     results = []
     for horizon in HORIZONS:
-        results.append(evaluate_horizon(horizon))
+        print(f"\n=== Horizon t+{horizon}h ===", flush=True)
+        res = evaluate_horizon(horizon, train_df, val_df, test_df)
+        results.append(res)
+        print(res[["horizon", "model", "best_threshold", "precision", "recall", "f1", "pr_auc", "roc_auc", "tp", "fp", "fn", "tn"]].round(4).to_string(index=False), flush=True)
 
     combined = pd.concat(results, ignore_index=True)
-    combined = combined[
-        [
-            "horizon",
-            "model",
-            "best_threshold",
-            "valid_f1",
-            "valid_recall",
-            "valid_precision",
-            "f1",
-            "recall",
-            "precision",
-            "roc_auc",
-            "pr_auc",
-            "tp",
-            "fp",
-            "fn",
-            "tn",
-            "best_cv_ap",
-        ]
+    cols = [
+        "horizon",
+        "model",
+        "best_threshold",
+        "valid_f1",
+        "valid_recall",
+        "valid_precision",
+        "valid_pr_auc",
+        "f1",
+        "recall",
+        "precision",
+        "roc_auc",
+        "pr_auc",
+        "tp",
+        "fp",
+        "fn",
+        "tn",
+        "best_cv_ap",
+        "best_params",
     ]
-    combined = combined.sort_values(["horizon", "valid_f1"], ascending=[True, False]).reset_index(drop=True)
+    combined = combined[cols].sort_values(["horizon", "f1"], ascending=[True, False]).reset_index(drop=True)
     combined.to_csv(RESULTS_PATH, index=False)
-
-    print(combined.round(4).to_string(index=False))
+    combined[combined["model"] == "XGBoost"].to_csv(PROJECT_DIR / "model_results_xgboost.csv", index=False)
     print(f"\nSaved comparison results to: {RESULTS_PATH}")
 
 

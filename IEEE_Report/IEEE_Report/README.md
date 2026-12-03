@@ -1,24 +1,22 @@
-﻿# IEEE Report — Compilation Guide
+# IEEE Report — Compilation Guide
 
 ## Files in this folder
 
 | File | Description |
 |---|---|
 | `main.tex` | Main IEEE-format LaTeX source file |
-| `references.bib` | BibTeX bibliography with all 13 citations |
-| `figures/` | All figures used in the paper |
+| `references.bib` | BibTeX bibliography with all 16 citations |
+| `figures/` | All 5 figures used in the paper |
 
 ## Figures
 
 | Filename | Used in paper as | Source |
 |---|---|---|
-| `fig_eda.png` | Figure 1 (EDA collage) | collage_01_eda.png |
-| `fig_pipeline.jpg` | Figure 2 (Pipeline) | system_architecture_pipeline.jpg |
-| `fig_features.png` | Figure 3 (Feature Engineering) | collage_03_feature_engineering.png |
-| `fig_mining.png` | Figure 4 (Pattern Mining) | collage_04_pattern_mining.png |
-| `fig_modeling.png` | Figure 5 (PR/ROC + Confusion) | collage_05_modeling.png |
-| `fig_results.png` | Figure 6 (Model comparison) | 05_model_performance_comparison.png |
-| `fig_shap.png` | Figure 7 (SHAP beeswarm) | shap_combined_t1.png |
+| `fig_eda.png` | Figure 1 (EDA collage) | `figures/collage_01_eda.png` |
+| `fig_pipeline.jpg` | Figure 2 (System pipeline) | `figures/system_architecture_pipeline.jpg` |
+| `fig_mining.png` | Figure 3 (Pattern mining) | `figures/collage_04_pattern_mining.png` |
+| `fig_modeling.png` | Figure 4 (ROC and Precision-Recall curves on 2026 test set) | Generated from `notebooks/test_predictions/` |
+| `fig_shap.png` | Figure 5 (TreeSHAP beeswarm + bar for t+1h) | `notebooks/shap_plots/shap_combined_t1.png` |
 
 ## Compilation (requires LaTeX)
 
@@ -43,4 +41,4 @@ latexmk -pdf main.tex
 
 ## Requirements
 - IEEEtran document class (included in TeX Live and MiKTeX)
-- Packages: cite, amsmath, graphicx, booktabs, multirow, microtype, hyperref
+- Packages: cite, amsmath, amssymb, amsfonts, graphicx, textcomp, xcolor, booktabs, multirow, microtype, url, hyperref, doi

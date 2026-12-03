@@ -66,10 +66,8 @@ def add_advanced_horizon_features(df: pd.DataFrame) -> pd.DataFrame:
     df["station_pm25_zscore_24"] = (df["PM2.5"] - station_mean) / station_std.replace(0, np.nan)
     df["station_pm25_zscore_24"] = df["station_pm25_zscore_24"].fillna(0.0)
 
-    if "regional_elevated_frac" in df.columns:
-        df["regional_gap"] = df["PM2.5"] - df["regional_elevated_frac"]
-    else:
-        df["regional_gap"] = 0.0
+    regional_mean = df.groupby("datetime")["PM2.5"].transform("mean")
+    df["regional_gap"] = df["PM2.5"] - regional_mean
 
     df["datetime"] = pd.to_datetime(df["datetime"])
     return df
